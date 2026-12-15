@@ -1,26 +1,73 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
+/* LEXVYRA design tokens */
+@theme {
+  --color-canvas: #f8f6f0;
+  --color-surface: #ffffff;
+  --color-sunken: #f1eee6;
+  --color-line: #e4dfd3;
+  --color-line-strong: #cfc8b8;
+  --color-ink: #1d211f;
+  --color-ink-2: #3c423e;
+  --color-muted: #6b706a;
+  --color-faint: #9a9d95;
+  --color-forest: #1f4d3a;
+  --color-forest-600: #255c45;
+  --color-forest-800: #163829;
+  --color-forest-50: #edf3ef;
+  --color-forest-100: #dce8e0;
+  --color-danger: #9b2c2c;
+  --color-danger-50: #fbefed;
+  --color-warning: #8a5a0b;
+  --color-warning-50: #fbf3e2;
+  --color-info: #2b4f73;
+  --color-info-50: #edf2f8;
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Charter, "Bitstream Charter", Georgia, serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 10px;
+
+  --shadow-soft: 0 1px 2px rgb(29 33 31 / 0.04), 0 1px 1px rgb(29 33 31 / 0.03);
+  --shadow-pop: 0 8px 28px rgb(29 33 31 / 0.12), 0 2px 6px rgb(29 33 31 / 0.06);
+
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  html {
+    color-scheme: light;
+    -webkit-text-size-adjust: 100%;
   }
-}
-
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-serif);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-forest);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+  ::selection {
+    background: var(--color-forest-100);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
