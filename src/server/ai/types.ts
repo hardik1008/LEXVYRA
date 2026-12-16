@@ -3,6 +3,8 @@ export interface GenerateRequest {
   system: string;
   prompt: string;
   maxTokens: number;
+  /** Per-request timeout; defaults to the adapter's (2 minutes). */
+  timeoutMs?: number;
 }
 export interface GenerateResult {
   text: string;

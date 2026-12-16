@@ -10,5 +10,5 @@ export const metadata: Metadata = { title: "Create account" };
 export default async function Page({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
   if (await getSessionUser()) redirect(safeNext(next));
-  return <AuthForm mode="sign-up" googleEnabled={capabilities.googleAuth} next={next} />;
+  return <AuthForm mode="sign-up" googleEnabled={capabilities.googleAuth} emailEnabled={capabilities.emailDelivery} next={next} />;
 }

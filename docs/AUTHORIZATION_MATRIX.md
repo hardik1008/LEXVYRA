@@ -35,6 +35,10 @@ Roles grant **capabilities**. What content a person sees is decided separately b
 | `obligations.read` | ● | ● | ● | ● | ● | ● | ● |  |
 | `obligations.manage` | ● |  | ● | ● | ● |  |  |  |
 | `vyra.use` | ● |  | ● | ● | ● | ● |  |  |
+| `reviews.run` |  |  | ● | ● | ● |  |  |  |
+| `reviews.decide` |  |  | ● | ● |  |  |  |  |
+| `spend.read` | ● |  | ● | ● | ● |  |  |  |
+| `spend.manage` |  |  | ● |  | ● |  |  |  |
 | `audit.read` | ● | ● | ● |  |  |  |  |  |
 
 ### Content visibility without participation, grant or authorship
@@ -61,3 +65,9 @@ Participants, grantees and creators can additionally read the specific matters o
 | A knowledge record must be verified by someone other than its author | `verifyMemory` |
 | VYRA history is visible only to the user who asked | `listExecutions`, `getExecution` |
 | Only obligation managers can waive; owners or managers can complete | `closeObligation` |
+| Extraction and reprocessing need edit rights on the document; passages are visible only with the document | `extractVersion`, `searchPassages` |
+| A contract review is visible to whoever can read the document; sign-off needs every finding decided | `getReview`, `signOffReview` |
+| A delegate may decide for the delegator only within an active window, never for the requester, one decision per authority | `decide`, `authorities` |
+| An invoice cannot be reviewed by the person who recorded it; invoices on unreadable matters are hidden | `reviewInvoice`, `getSpend`, DB CHECK |
+| Governance records linked to an unreadable document hide the document | `getGovernance` |
+| Search returns only rows each module's access predicate allows | `searchAll` |

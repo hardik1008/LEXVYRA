@@ -20,7 +20,7 @@ const nextConfig: NextConfig = {
   cacheComponents: false,
   poweredByHeader: false,
   devIndicators: false,
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "unpdf", "mammoth"],
   experimental: {
     serverActions: { bodySizeLimit: "30mb" },
   },
@@ -35,7 +35,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: securityHeaders },
-      { source: "/(home|matters|vault|approvals|obligations|entities|playbooks|knowledge|research|reports|settings|vyra|onboarding)(.*)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
+      { source: "/(home|search|spend|matters|vault|approvals|obligations|entities|playbooks|knowledge|research|reports|settings|vyra|onboarding|two-factor)(.*)", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
     ];
   },
 };

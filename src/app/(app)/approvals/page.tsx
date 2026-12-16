@@ -8,7 +8,7 @@ import { buttonClass } from "@/components/ui/button";
 import { EmptyState, PageHeader, SectionTitle, Table, td, th } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/labels";
 import { Forbidden } from "@/components/forbidden";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Approvals" };
 
@@ -17,7 +17,7 @@ type Row = Awaited<ReturnType<typeof listRequests>>[number];
 function Rows({ rows, label, locale, timeZone }: { rows: Row[]; label: string; locale: string; timeZone: string }) {
   return (
     <Table label={label}>
-      <thead><tr><th className={th}>Request</th><th className={th}>Policy</th><th className={th}>Requested by</th><th className={th}>Status</th><th className={th}>Submitted</th></tr></thead>
+      <thead><tr><th className={th}>Request</th><th className={th}>Policy</th><th className={th}>Requested by</th><th className={th}>Status</th><th className={th}>Submitted</th><th className={th}>Due</th></tr></thead>
       <tbody>
         {rows.map((r) => (
           <tr key={r.id} className="hover:bg-sunken/40">
@@ -26,6 +26,7 @@ function Rows({ rows, label, locale, timeZone }: { rows: Row[]; label: string; l
             <td className={td}>{r.requesterName}</td>
             <td className={td}><StatusBadge value={r.status} /></td>
             <td className={td}>{formatDate(r.createdAt, { locale, timeZone })}</td>
+            <td className={td}>{r.status !== "PENDING" || !r.dueAt ? <span className="text-faint">—</span> : r.overdue ? <StatusBadge value="URGENT" label="Overdue" /> : formatDateTime(r.dueAt, { locale, timeZone })}</td>
           </tr>
         ))}
       </tbody>
@@ -40,7 +41,7 @@ export default async function Approvals() {
   const canRequest = hasPermission(ctx.role, "approvals.request");
   const canPolicies = hasPermission(ctx.role, "policies.read");
   const loc = { locale: ctx.org.defaultLocale, timeZone: ctx.org.defaultTimezone };
-  const awaiting = data.filter((r) => r.actionable);
+  const awaiting = data.filter((r) => r.actionable).sort((x, y) => (x.dueAt?.getTime() ?? Infinity) - (y.dueAt?.getTime() ?? Infinity));
   const mine = data.filter((r) => r.requestedBy === ctx.user.id);
   const others = data.filter((r) => !r.actionable && r.requestedBy !== ctx.user.id);
   return (
@@ -49,6 +50,7 @@ export default async function Approvals() {
         title="Approvals"
         description="Consequential decisions, routed by your active policies. Every decision is recorded with its reason and the policy version that applied."
         actions={<div className="flex gap-2">
+          <Link href="/approvals/delegations" className={buttonClass("ghost")}>Delegations</Link>
           {canPolicies && <Link href="/approvals/policies" className={buttonClass("secondary")}>Policies</Link>}
           {canRequest && <Link href="/approvals/new" className={buttonClass("primary")}>New request</Link>}
         </div>}

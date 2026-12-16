@@ -3,7 +3,7 @@
 import { ActionButton, ActionForm, F, Submit } from "@/components/ui/action-form";
 import { Input, Select } from "@/components/ui/field";
 import { humanize } from "@/lib/format";
-import { archiveAction, grantAction, holdAction, linkMatterAction, revokeGrantAction } from "../actions";
+import { archiveAction, grantAction, holdAction, linkMatterAction, reprocessAction, revokeGrantAction } from "../actions";
 
 export function GrantForm({ documentId, members }: { documentId: string; members: { userId: string; name: string; role: string }[] }) {
   return (
@@ -52,4 +52,8 @@ export function LinkMatterForm({ documentId, matters }: { documentId: string; ma
       <Submit variant="secondary">Link</Submit>
     </ActionForm>
   );
+}
+
+export function ReprocessButton({ documentId, versionId, label }: { documentId: string; versionId: string; label: string }) {
+  return <ActionButton action={reprocessAction} fields={{ documentId, versionId }} variant="secondary">{label}</ActionButton>;
 }

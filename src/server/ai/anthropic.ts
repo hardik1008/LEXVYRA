@@ -23,7 +23,7 @@ export class AnthropicProvider implements AIProvider {
         ...(supportsFallback
           ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const, output_config: { effort: "high" as const } }
           : {}),
-      });
+      }, req.timeoutMs ? { timeout: req.timeoutMs } : undefined);
       if (response.stop_reason === "refusal") throw new AIProviderError("REFUSED", "The model declined to answer this request.");
       if (response.stop_reason === "max_tokens") throw new AIProviderError("TRUNCATED", "The answer was cut off before completion.");
       const text = response.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n").trim();

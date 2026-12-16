@@ -22,7 +22,10 @@ const OPS = { number: [["gt", ">"], ["gte", "≥"], ["lt", "<"], ["lte", "≤"],
 const ROLES = ["OWNER", "ADMIN", "LEGAL_ADMIN", "LAWYER", "LEGAL_OPERATIONS", "MEMBER"];
 const pretty = (s: string) => s.charAt(0) + s.slice(1).toLowerCase().replaceAll("_", " ");
 
-function toDefinition(conds: Cond[], rules: Rule[]) {
+type Sla = { hours: string; escalateTo: string };
+
+function toDefinition(conds: Cond[], rules: Rule[], sla: Sla) {
+  const hours = Number(sla.hours);
   return {
     schemaVersion: 1,
     conditions: conds.map((c) => {
@@ -31,6 +34,8 @@ function toDefinition(conds: Cond[], rules: Rule[]) {
       return { fact: c.fact, op: c.op, value };
     }),
     approvers: rules,
+    ...(sla.hours && Number.isFinite(hours) ? { slaHours: hours } : {}),
+    ...(sla.hours && sla.escalateTo ? { escalateToRole: sla.escalateTo } : {}),
   };
 }
 
@@ -41,11 +46,12 @@ export function PolicyBuilder({
   members: { userId: string; name: string; role: string }[];
   jurisdictions: { code: string; name: string }[];
   currency: string;
-  existing?: { policyId: string; definition: { conditions: { fact: string; op: string; value: unknown }[]; approvers: Rule[] } };
+  existing?: { policyId: string; definition: { conditions: { fact: string; op: string; value: unknown }[]; approvers: Rule[]; slaHours?: number; escalateToRole?: string } };
 }) {
   const [conds, setConds] = useState<Cond[]>(existing ? existing.definition.conditions.map((c) => ({ fact: c.fact, op: c.op, value: String(c.value) })) : []);
   const [rules, setRules] = useState<Rule[]>(existing ? existing.definition.approvers : [{ kind: "role", role: "LEGAL_ADMIN", count: 1 }]);
-  const def = useMemo(() => JSON.stringify(toDefinition(conds, rules)), [conds, rules]);
+  const [sla, setSla] = useState<Sla>({ hours: existing?.definition.slaHours ? String(existing.definition.slaHours) : "", escalateTo: existing?.definition.escalateToRole ?? "" });
+  const def = useMemo(() => JSON.stringify(toDefinition(conds, rules, sla)), [conds, rules, sla]);
 
   const valueInput = (c: Cond, i: number) => {
     const t = FACTS[c.fact].type;
@@ -98,6 +104,20 @@ export function PolicyBuilder({
         ))}
         {rules.length < 5 && <div><Button variant="ghost" size="sm" className="-ml-3" onClick={() => setRules([...rules, { kind: "role", role: "LAWYER", count: 1 }])}><Plus className="size-3.5" aria-hidden />Add approver rule</Button></div>}
       </fieldset>
+      <fieldset className="flex flex-col gap-2">
+        <legend className="text-[13px] font-medium text-ink-2 mb-1">Decision deadline <span className="font-normal text-muted">(optional)</span></legend>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="w-24"><Input type="number" min={1} max={720} value={sla.hours} aria-label="Deadline in hours" placeholder="—" onChange={(e) => setSla({ ...sla, hours: e.target.value })} /></div>
+          <span className="text-xs text-muted">hours after submission. When it passes, notify</span>
+          <div className="w-48">
+            <Select value={sla.escalateTo} aria-label="Escalate to role" disabled={!sla.hours} onChange={(e) => setSla({ ...sla, escalateTo: e.target.value })}>
+              <option value="">pending approvers only</option>
+              {ROLES.map((x) => <option key={x} value={x}>pending approvers and {pretty(x).toLowerCase()}s</option>)}
+            </Select>
+          </div>
+        </div>
+        <p className="text-xs text-muted">Escalation sends a notice; it never changes who may approve.</p>
+      </fieldset>
       <input type="hidden" name="definition" value={def} />
     </>
   );
@@ -112,7 +132,7 @@ export function PolicyBuilder({
     );
   }
   return (
-    <ActionForm action={createPolicyAction} onSuccess={() => { setConds([]); setRules([{ kind: "role", role: "LEGAL_ADMIN", count: 1 }]); }}>
+    <ActionForm action={createPolicyAction} onSuccess={() => { setConds([]); setRules([{ kind: "role", role: "LEGAL_ADMIN", count: 1 }]); setSla({ hours: "", escalateTo: "" }); }}>
       <div className="grid sm:grid-cols-2 gap-4">
         <F label="Policy name" name="name" required>{(p) => <Input {...p} maxLength={160} placeholder="e.g. High-value contract sign-off" />}</F>
         <F label="Applies to" name="trigger" required>{(p) => <Select {...p}>{triggers.map((t) => <option key={t} value={t}>{pretty(t)}</option>)}</Select>}</F>

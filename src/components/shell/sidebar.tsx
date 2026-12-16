@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   BookOpenCheck, Briefcase, Building2, CalendarClock, CheckSquare, FileLock2, Globe2, House,
-  Library, LineChart, Menu, Settings, Sparkles, X,
+  Library, LineChart, Menu, Receipt, Search, Settings, Sparkles, X,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { NavIcon, NavItem } from "./nav-config";
@@ -14,8 +14,8 @@ import { OrgSwitcher, type OrgOption } from "./org-switcher";
 import { UserMenu } from "./user-menu";
 
 const ICONS: Record<NavIcon, React.ComponentType<{ className?: string; "aria-hidden"?: boolean }>> = {
-  home: House, vyra: Sparkles, matters: Briefcase, vault: FileLock2, approvals: CheckSquare,
-  obligations: CalendarClock, entities: Building2, playbooks: BookOpenCheck, knowledge: Library,
+  home: House, search: Search, vyra: Sparkles, matters: Briefcase, vault: FileLock2, approvals: CheckSquare,
+  obligations: CalendarClock, spend: Receipt, entities: Building2, playbooks: BookOpenCheck, knowledge: Library,
   research: Globe2, reports: LineChart, settings: Settings,
 };
 const GROUP_LABEL = { work: "Work", company: "Company", admin: "Administration" } as const;

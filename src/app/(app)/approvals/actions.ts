@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 import { formMutation } from "@/server/action-helpers";
 import { formToObject, orgAction, type ActionState } from "@/server/actions";
-import { activatePolicyVersion, cancelRequest, createPolicy, createPolicySchema, createRequest, decide, decideSchema, requestSchema, reviseSchema, savePolicyDraft } from "@/server/domain/approvals";
+import { activatePolicyVersion, cancelRequest, createDelegation, delegationSchema, revokeDelegation, createPolicy, createPolicySchema, createRequest, decide, decideSchema, requestSchema, reviseSchema, savePolicyDraft } from "@/server/domain/approvals";
 
 export async function createPolicyAction(_: ActionState, form: FormData) {
   return formMutation(form, { permission: "policies.edit", schema: createPolicySchema, action: "policy.create", revalidate: "/approvals/policies", success: "Draft policy created. Activate it to start routing approvals." }, ({ tx, actor, input }) => createPolicy(tx, actor, input));
@@ -25,4 +25,12 @@ export async function decideAction(_: ActionState, form: FormData) {
 }
 export async function cancelRequestAction(_: ActionState, form: FormData) {
   return formMutation(form, { permission: "approvals.request", schema: z.object({ requestId: z.string().uuid() }), action: "approval.cancel", revalidate: [`/approvals/${String(form.get("requestId") ?? "")}`, "/approvals"] }, ({ tx, actor, input }) => cancelRequest(tx, actor, input.requestId));
+}
+export async function createDelegationAction(_: ActionState, form: FormData) {
+  return formMutation(form, { permission: "approvals.read", schema: delegationSchema, action: "approval.delegate", revalidate: "/approvals/delegations", success: "Delegation created." },
+    ({ tx, actor, ctx, input }) => createDelegation(tx, actor, input, ctx.org.defaultTimezone));
+}
+export async function revokeDelegationAction(_: ActionState, form: FormData) {
+  return formMutation(form, { permission: null, schema: z.object({ id: z.string().uuid() }), action: "approval.delegate_revoke", revalidate: ["/approvals/delegations", "/approvals"] },
+    ({ tx, actor, input }) => revokeDelegation(tx, actor, input.id));
 }

@@ -18,6 +18,9 @@ const schema = z.object({
   AI_PROVIDER: z.enum(["none", "anthropic"]).default("none"),
   AI_MODEL: z.string().optional(),
   ANTHROPIC_API_KEY: z.string().optional(),
+  EMAIL_PROVIDER: z.enum(["none", "smtp"]).default("none"),
+  SMTP_URL: z.string().optional(),
+  EMAIL_FROM: z.string().optional(),
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
 });
 
@@ -38,6 +41,6 @@ export const capabilities = {
   googleAuth: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
   ai:
     env.AI_PROVIDER === "anthropic" && Boolean(env.ANTHROPIC_API_KEY) && Boolean(env.AI_MODEL),
-  emailDelivery: false,
+  emailDelivery: env.EMAIL_PROVIDER === "smtp" && Boolean(env.SMTP_URL) && Boolean(env.EMAIL_FROM),
   malwareScanning: false,
 } as const;

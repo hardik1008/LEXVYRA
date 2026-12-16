@@ -56,10 +56,17 @@ export function RequestForm({
   );
 }
 
-export function DecisionForm({ requestId }: { requestId: string }) {
+export function DecisionForm({ requestId, actAs }: { requestId: string; actAs: { userId: string; name: string | null; delegated: boolean }[] }) {
+  const own = actAs.find((x) => !x.delegated);
+  const delegated = actAs.filter((x) => x.delegated);
   return (
     <ActionForm action={decideAction}>
       <input type="hidden" name="requestId" value={requestId} />
+      {delegated.length > 0 && (
+        <F label="Decide as" name="onBehalfOf" required hint="A delegated decision is recorded under your name, on behalf of the delegator.">
+          {(p) => <Select {...p}>{own && <option value="">Yourself</option>}{delegated.map((d) => <option key={d.userId} value={d.userId}>On behalf of {d.name}</option>)}</Select>}
+        </F>
+      )}
       <F label="Reason" name="reason" required hint="Recorded permanently in the approval history.">{(p) => <Textarea {...p} rows={3} maxLength={2000} />}</F>
       <div className="flex gap-2">
         <Submit name="decision" value="APPROVE">Approve</Submit>

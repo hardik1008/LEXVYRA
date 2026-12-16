@@ -58,7 +58,7 @@ export default async function Execution({ params }: { params: Promise<{ id: stri
           )}
           <Card className="p-6">
             <SectionTitle>Records supplied as context ({data.records.length})</SectionTitle>
-            {data.records.length === 0 ? <p className="text-sm text-muted">None of the records you can see matched this question. Add the relevant facts under <Link href="/knowledge" className="text-forest hover:underline">Knowledge</Link>.</p> : (
+            {data.records.length === 0 ? <p className="text-sm text-muted">None of the records you can see matched this question. Add the relevant facts under <Link href="/knowledge" className="text-forest hover:underline">Knowledge</Link>, or upload the source documents to the <Link href="/vault" className="text-forest hover:underline">Vault</Link>.</p> : (
               <ol className="flex flex-col gap-3">
                 {data.records.map((r) => (
                   <li key={r.ref} id={r.ref} className={`rounded-md border p-3 scroll-mt-20 ${cited.has(r.ref) ? "border-forest-100 bg-forest-50/40" : "border-line"}`}>

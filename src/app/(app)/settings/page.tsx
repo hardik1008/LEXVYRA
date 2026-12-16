@@ -47,12 +47,12 @@ export default async function Settings() {
             <ul>
               <Cap on={ai.ready} label="AI answers (VYRA)" detail={ai.ready ? `${ai.provider} · ${ai.model}` : ai.reason} />
               <Cap on={capabilities.googleAuth} label="Google sign-in" detail="Requires Google OAuth client credentials." />
-              <Cap on={capabilities.emailDelivery} label="Email delivery" detail="Invitations and reminders are shown in-app; links are shared manually." />
+              <Cap on={capabilities.emailDelivery} label="Email delivery" detail={capabilities.emailDelivery ? "Invitations, email verification, password reset, reminders and escalations are emailed." : "Not configured: invitation links are shared manually; password reset, reminders and escalations are unavailable."} />
               <Cap on={capabilities.malwareScanning} label="Malware scanning of uploads" detail="Uploads are type-checked by content signature. No antivirus scan is performed." />
             </ul>
           </Card>
           <Card className="p-5">
-            <SectionTitle>Account</SectionTitle>
+            <SectionTitle action={<Link href="/settings/security" className={buttonClass("ghost", "sm")}>Security</Link>}>Account</SectionTitle>
             <DefinitionList items={[{ label: "Name", value: ctx.user.name }, { label: "Email", value: ctx.user.email }]} />
           </Card>
           <Card className="p-5">

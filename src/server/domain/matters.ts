@@ -2,6 +2,7 @@ import "server-only";
 import { and, asc, count, desc, eq, ilike, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/server/db/client";
+import { sequential } from "@/server/db/sequential";
 import {
   documents, matterDocuments, matterEvents, matterNotes, matterParticipants, matterTasks, matters, memberships, user,
 } from "@/server/db/schema";
@@ -117,31 +118,30 @@ async function requireEditable(tx: Tx, a: OrgActor, matterId: string) {
 
 export async function getMatterDetail(tx: Tx, a: OrgActor, matterId: string) {
   const base = await getMatter(tx, a, matterId);
-  const [participants, tasks, notes, events, docs] = await Promise.all([
-    tx.select({
+  const [participants, tasks, notes, events, docs] = await sequential([
+    () => tx.select({
         id: matterParticipants.id, userId: matterParticipants.userId, role: matterParticipants.role,
         accessExpiresAt: matterParticipants.accessExpiresAt, name: user.name, email: user.email,
       })
       .from(matterParticipants).innerJoin(user, eq(user.id, matterParticipants.userId))
       .where(eq(matterParticipants.matterId, matterId)).orderBy(asc(matterParticipants.createdAt)),
-    tx.select({
+    () => tx.select({
         id: matterTasks.id, title: matterTasks.title, status: matterTasks.status, dueDate: matterTasks.dueDate,
         assigneeUserId: matterTasks.assigneeUserId, assigneeName: user.name, completedAt: matterTasks.completedAt,
       })
       .from(matterTasks).leftJoin(user, eq(user.id, matterTasks.assigneeUserId))
       .where(eq(matterTasks.matterId, matterId)).orderBy(asc(matterTasks.status), asc(matterTasks.dueDate), asc(matterTasks.createdAt)),
-    tx.select({ id: matterNotes.id, body: matterNotes.body, createdAt: matterNotes.createdAt, authorName: user.name })
+    () => tx.select({ id: matterNotes.id, body: matterNotes.body, createdAt: matterNotes.createdAt, authorName: user.name })
       .from(matterNotes).innerJoin(user, eq(user.id, matterNotes.authorUserId))
       .where(eq(matterNotes.matterId, matterId)).orderBy(desc(matterNotes.createdAt)).limit(100),
-    tx.select({ id: matterEvents.id, eventType: matterEvents.eventType, summary: matterEvents.summary, createdAt: matterEvents.createdAt, actorName: user.name })
+    () => tx.select({ id: matterEvents.id, eventType: matterEvents.eventType, summary: matterEvents.summary, createdAt: matterEvents.createdAt, actorName: user.name })
       .from(matterEvents).leftJoin(user, eq(user.id, matterEvents.actorUserId))
       .where(eq(matterEvents.matterId, matterId)).orderBy(desc(matterEvents.createdAt)).limit(50),
-    // Only documents the actor may read; linking never broadens access, and hidden links are not counted.
+    () => // Only documents the actor may read; linking never broadens access, () => and hidden links are not counted.
     tx.select({ id: documents.id, title: documents.title, documentType: documents.documentType, classification: documents.classification, updatedAt: documents.updatedAt })
       .from(matterDocuments).innerJoin(documents, eq(documents.id, matterDocuments.documentId))
       .where(and(eq(matterDocuments.matterId, matterId), documentReadable(a), eq(documents.status, "AVAILABLE")))
-      .orderBy(desc(documents.updatedAt)),
-  ]);
+      .orderBy(desc(documents.updatedAt)),]);
   return { ...base, participants, tasks, notes, events, documents: docs };
 }
 

@@ -3,14 +3,15 @@ import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/server/db/client";
 import { withScope } from "@/server/db/scope";
-import { aiExecutions, companyProfiles, corporateEntities, memoryRecords } from "@/server/db/schema";
+import { aiExecutions, companyProfiles, corporateEntities, documentPassages, documents, memoryRecords } from "@/server/db/schema";
 import { audit } from "@/server/audit/audit";
 import { AuthorizationError, hasPermission } from "@/server/permissions/policy";
-import { memoryReadable } from "@/server/permissions/access-sql";
+import { documentReadable, memoryReadable } from "@/server/permissions/access-sql";
 import { logger } from "@/server/observability/logger";
 import { configuredProvider } from "@/server/ai/registry";
 import { AIProviderError, type AIProvider } from "@/server/ai/types";
-import { buildPrompt, PROMPT_VERSION, rank, SYSTEM_PROMPT, validateCitations, type ContextRecord } from "@/server/ai/vyra-core";
+import { buildPrompt, PROMPT_VERSION, rank, SYSTEM_PROMPT, tokenize, validateCitations, type ContextRecord } from "@/server/ai/vyra-core";
+import { searchPassages } from "./evidence";
 import { UserError } from "@/server/actions";
 import { NotFoundError, type OrgActor } from "./matters";
 
@@ -45,7 +46,17 @@ export async function retrieveContext(tx: Tx, a: OrgActor, question: string): Pr
       if (parts.length) candidates.push({ id: a.orgId, kind: "PROFILE", subject: "company profile", statement: `Company profile: ${parts.join("; ")}.`, status: "USER_RECORDED", provenance: "USER_PROVIDED" });
     }
   }
-  return rank(question, candidates, 20).map((r, i) => ({ ...r, ref: `K${i + 1}` }));
+  const ranked = rank(question, candidates, 14);
+  // Document evidence: full-text search over the current version of documents
+  // this user may open (documentReadable is applied in SQL before ranking).
+  const terms = Array.from(new Set(tokenize(question))).slice(0, 24);
+  const hits = terms.length && hasPermission(a.role, "documents.read") ? await searchPassages(tx, a, terms.join(" OR "), { limit: 8 }) : [];
+  const passages: Omit<ContextRecord, "ref">[] = hits.map((h) => ({
+    id: h.passageId, kind: "PASSAGE",
+    subject: [h.documentTitle, h.page ? `page ${h.page}` : null, h.clauseRef ? `clause ${h.clauseRef}` : null, `passage P${h.ordinal}`].filter(Boolean).join(", "),
+    statement: h.text, status: "DOCUMENT_TEXT", provenance: "EXTRACTED_FROM_DOCUMENT", source: `${h.documentTitle} #P${h.ordinal}`,
+  }));
+  return [...ranked, ...passages].map((r, i) => ({ ...r, ref: `K${i + 1}` }));
 }
 
 /**
@@ -112,6 +123,16 @@ export async function getExecution(tx: Tx, a: OrgActor, id: string) {
   const byId = new Map<string, { subject: string; statement: string | null; status: string; provenance: string | null; href: string }>();
   for (const r of readable) byId.set(r.id, { subject: r.subject, statement: r.statement, status: r.status, provenance: r.provenance, href: "/knowledge" });
   for (const x of ents) byId.set(x.id, { subject: x.legalName, statement: null, status: "USER_RECORDED", provenance: "USER_PROVIDED", href: `/entities/${x.id}` });
+  const passageIds = (e.contextRefs ?? []).filter((r) => r.type === "PASSAGE").map((r) => r.id);
+  const passages = passageIds.length
+    ? await tx.select({ id: documentPassages.id, documentId: documents.id, title: documents.title, ordinal: documentPassages.ordinal, page: documentPassages.page, clauseRef: documentPassages.clauseRef, text: documentPassages.text })
+        .from(documentPassages).innerJoin(documents, eq(documents.id, documentPassages.documentId))
+        .where(and(eq(documents.orgId, a.orgId), inArray(documentPassages.id, passageIds), documentReadable(a)))
+    : [];
+  for (const p of passages) {
+    const where = [p.page ? `p. ${p.page}` : null, p.clauseRef ? `cl. ${p.clauseRef}` : null, `P${p.ordinal}`].filter(Boolean).join(" · ");
+    byId.set(p.id, { subject: `${p.title} — ${where}`, statement: p.text, status: "DOCUMENT_TEXT", provenance: "EXTRACTED_FROM_DOCUMENT", href: `/vault/${p.documentId}#P${p.ordinal}` });
+  }
   if (hasPermission(a.role, "company.read")) byId.set(a.orgId, { subject: "Company profile", statement: null, status: "USER_RECORDED", provenance: "USER_PROVIDED", href: "/entities/profile" });
   return { execution: e, records: e.contextRefs.map((r, i) => ({ ref: `K${i + 1}`, ...r, record: byId.get(r.id) ?? null })) };
 }

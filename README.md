@@ -8,14 +8,18 @@ An AI-native legal operating system for in-house legal teams. LEXVYRA keeps an o
 
 | Area | Capability |
 | --- | --- |
-| Accounts & tenancy | Email/password sign-up and sign-in (Google when configured), organisations, invitations by one-time link, eight roles, organisation switching, database row-level security on every tenant table |
+| Accounts & tenancy | Email/password sign-up and sign-in (Google when configured), TOTP two-factor, verification and password reset when email is configured, organisations, invitations by one-time link, eight roles, organisation switching, database row-level security on every tenant table |
 | Company | Company profile (optimistic concurrency), corporate entities with a cycle-safe ownership graph, ISO 3166-1 jurisdiction registry |
 | Matters | Intake, lifecycle, participants (with expiring external-counsel access), tasks, notes, activity trail; **restricted by default** |
 | Vault | Validated uploads (allowlist + content signature), staged writes with SHA-256 read-back verification, immutable versions, re-verified downloads, access grants, matter links, archive/restore, legal hold, crash recovery |
-| Governance | Versioned playbooks (preferred / fallback / walk-away), declarative approval policies with immutable activated versions |
-| Approvals | Fact-based routing that fails closed, segregation of duties (no self-approval), frozen requirements, permanent decision records |
+| Evidence | Text extraction from PDF, DOCX and text into numbered, immutable passages with page and clause references; full-text search |
+| Contract review | Playbook-based review with cited passages, validated model output, per-finding human decisions and sign-off |
+| Governance | Versioned playbooks (preferred / fallback / walk-away), declarative approval policies with immutable activated versions, officers and board/shareholder records |
+| Approvals | Fact-based routing that fails closed, segregation of duties (no self-approval), frozen requirements, permanent decision records, SLA deadlines, escalation notices, time-boxed delegation |
 | Knowledge | Facts and preferences with provenance, contradiction detection, human conflict resolution, four-eyes verification, superseded history |
-| Obligations | Deadlines with owners, reminder windows, completion / waiver evidence |
+| Obligations | Deadlines with owners, reminder windows, emailed reminders, completion / waiver evidence |
+| Counsel spend | Law firms, invoices with four-eyes review, matter budgets |
+| Search | One permission-aware search across matters, documents, passages, knowledge, entities and obligations |
 | VYRA | Permission-filtered retrieval, prompt-injection isolation, citation validation, execution records, human review; runs on Anthropic when configured and degrades honestly when not |
 | Reports | Defined operational metrics and an append-only, filterable audit log |
 
@@ -70,6 +74,8 @@ Without a provider, VYRA still records the question and shows which of your reco
 | `pnpm test:e2e` | Two-person browser journey (starts `pnpm dev` if nothing is running) |
 | `pnpm db:setup` | Create roles and database, migrate, load reference data |
 | `pnpm db:generate` / `pnpm db:migrate` | Schema migrations |
+| `pnpm jobs:reminders` / `pnpm jobs:escalations` | Scheduled obligation reminders and approval escalations |
+| `pnpm docs:authz` | Regenerate the authorisation matrix from `policy.ts` |
 
 ## Documentation
 

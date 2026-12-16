@@ -8,6 +8,7 @@ import { formToObject, NotFoundError, UserError, type ActionState } from "@/serv
 import { getOrgContext } from "@/server/tenancy/context";
 import { AuthorizationError } from "@/server/permissions/policy";
 import { logger } from "@/server/observability/logger";
+import { extractVersion } from "@/server/domain/evidence";
 import { grantAccess, grantSchema, holdSchema, linkToMatter, revokeGrant, setArchived, setLegalHold, uploadDocument, uploadMetaSchema } from "@/server/domain/documents";
 
 async function handleUpload(form: FormData, existingDocumentId?: string): Promise<ActionState | { ok: true; documentId: string }> {
@@ -19,7 +20,10 @@ async function handleUpload(form: FormData, existingDocumentId?: string): Promis
   if (!meta.success) return { ok: false, error: "Please correct the highlighted fields.", fieldErrors: meta.error.flatten().fieldErrors };
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const r = await uploadDocument({ userId: ctx.user.id, role: ctx.role, orgId: ctx.orgId }, { name: file.name, bytes }, meta.data, existingDocumentId);
+    const actor = { userId: ctx.user.id, role: ctx.role, orgId: ctx.orgId };
+    const r = await uploadDocument(actor, { name: file.name, bytes }, meta.data, existingDocumentId);
+    // Text extraction is best-effort and recorded separately; the upload has already succeeded.
+    await extractVersion(actor, r.documentId, r.versionId).catch((e) => logger.error("post_upload_extract_failed", { error: e }));
     return { ok: true, documentId: r.documentId };
   } catch (e) {
     if (e instanceof UserError || e instanceof AuthorizationError) return { ok: false, error: e.message };
@@ -59,4 +63,21 @@ export async function holdAction(_: ActionState, form: FormData) {
 }
 export async function linkMatterAction(_: ActionState, form: FormData) {
   return formMutation(form, { permission: "documents.read", schema: z.object({ documentId: z.string().uuid(), matterId: z.string().uuid() }), action: "document.link_matter", revalidate: p(form), success: "Linked." }, ({ tx, actor, input }) => linkToMatter(tx, actor, input.documentId, input.matterId));
+}
+
+export async function reprocessAction(_: ActionState, form: FormData): Promise<ActionState> {
+  const ids = z.object({ documentId: z.string().uuid(), versionId: z.string().uuid() }).safeParse(formToObject(form));
+  if (!ids.success) return { ok: false, error: "Document not found." };
+  const ctx = await getOrgContext();
+  if (!ctx) return { ok: false, error: "Your session has expired. Please sign in again." };
+  try {
+    const r = await extractVersion({ userId: ctx.user.id, role: ctx.role, orgId: ctx.orgId }, ids.data.documentId, ids.data.versionId);
+    revalidatePath(`/vault/${ids.data.documentId}`);
+    return r.status === "SUCCEEDED" ? { ok: true, message: "Text extracted." } : { ok: false, error: "Text could not be extracted. See the status below." };
+  } catch (e) {
+    if (e instanceof UserError || e instanceof AuthorizationError) return { ok: false, error: e.message };
+    if (e instanceof NotFoundError) return { ok: false, error: "Document not found." };
+    logger.error("reprocess_failed", { error: e });
+    return { ok: false, error: "Processing failed. Please try again." };
+  }
 }

@@ -31,7 +31,7 @@ export default async function RequestDetail({ params }: { params: Promise<{ id: 
   return (
     <>
       <PageHeader eyebrow={<Link href="/approvals" className="hover:text-ink">Approvals</Link>} title={r.title}
-        description={<span className="inline-flex items-center gap-2"><StatusBadge value={r.status} /> Requested by {r.requesterName} · {formatDateTime(r.createdAt, loc)}</span>}
+        description={<span className="inline-flex flex-wrap items-center gap-2"><StatusBadge value={r.status} /> Requested by {r.requesterName} · {formatDateTime(r.createdAt, loc)}{r.dueAt && r.status === "PENDING" && <>{" · "}{r.overdue ? <StatusBadge value="URGENT" label={`Overdue since ${formatDateTime(r.dueAt, loc)}`} /> : <>Decision due {formatDateTime(r.dueAt, loc)}</>}</>}</span>}
         actions={r.status === "PENDING" && r.requestedBy === ctx.user.id ? <CancelRequest requestId={r.id} /> : undefined} />
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-6 min-w-0">
@@ -48,7 +48,7 @@ export default async function RequestDetail({ params }: { params: Promise<{ id: 
               <ol className="flex flex-col gap-4">
                 {decisions.map((d) => (
                   <li key={d.id} className="border-l-2 border-line pl-4">
-                    <div className="flex flex-wrap items-center gap-2 text-[13px]"><StatusBadge value={d.decision === "APPROVE" ? "APPROVED" : "REJECTED"} /> <span className="font-medium">{d.name}</span><span className="text-muted">as {humanize(d.approverRole)} · {formatDateTime(d.createdAt, loc)}</span></div>
+                    <div className="flex flex-wrap items-center gap-2 text-[13px]"><StatusBadge value={d.decision === "APPROVE" ? "APPROVED" : "REJECTED"} /> <span className="font-medium">{d.name}</span>{d.onBehalfOfName && <span className="text-ink-2">on behalf of {d.onBehalfOfName}</span>}<span className="text-muted">as {humanize(d.approverRole)} · {formatDateTime(d.createdAt, loc)}</span></div>
                     <p className="mt-1 text-[14px] whitespace-pre-wrap">{d.reason}</p>
                   </li>
                 ))}
@@ -58,7 +58,7 @@ export default async function RequestDetail({ params }: { params: Promise<{ id: 
           {r.actionable && (
             <Card className="p-5 border-forest-100">
               <SectionTitle>Your decision</SectionTitle>
-              <DecisionForm requestId={r.id} />
+              <DecisionForm requestId={r.id} actAs={r.actAs} />
             </Card>
           )}
         </div>
@@ -73,6 +73,7 @@ export default async function RequestDetail({ params }: { params: Promise<{ id: 
             <ul className="text-[13px] list-disc pl-4">
               {r.definition.approvers.map((x, i) => <li key={i}>{x.kind === "role" ? `${x.count} × ${humanize(x.role)}` : nameOf(x.userId)}</li>)}
             </ul>
+            {r.definition.slaHours && <p className="text-[13px] mt-3">Deadline: {r.definition.slaHours} hours{r.definition.escalateToRole ? `, then ${humanize(r.definition.escalateToRole).toLowerCase()}s are notified` : ", then pending approvers are reminded"}.{r.escalatedAt ? ` Escalated ${formatDateTime(r.escalatedAt, loc)}.` : ""}</p>}
             <p className="text-xs text-muted mt-3">{r.approvals} approval(s) recorded. Any rejection rejects the request.</p>
           </Card>
           {matter && <Card className="p-5"><SectionTitle>Matter</SectionTitle><Link href={`/matters/${matter.id}`} className="text-[14px] hover:text-forest"><span className="text-muted">{matter.reference}</span> {matter.title}</Link></Card>}

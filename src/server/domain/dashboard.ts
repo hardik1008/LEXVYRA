@@ -1,6 +1,7 @@
 import "server-only";
 import { and, asc, count, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import type { Tx } from "@/server/db/client";
+import { sequential } from "@/server/db/sequential";
 import {
   approvalPolicyVersions, companyProfiles, corporateEntities, invitations, matterEvents, matterTasks, matters, memberships, obligations, organizations, playbookVersions,
 } from "@/server/db/schema";
@@ -13,40 +14,38 @@ import type { OrgActor } from "./matters";
 
 export async function homeData(tx: Tx, a: OrgActor) {
   const horizon = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
-  const [myTasks, obligationsDue, myMatters, activity, approvals] = await Promise.all([
-    tx.select({ id: matterTasks.id, title: matterTasks.title, dueDate: matterTasks.dueDate, matterId: matters.id, reference: matters.reference })
+  const [myTasks, obligationsDue, myMatters, activity, approvals] = await sequential([
+    () => tx.select({ id: matterTasks.id, title: matterTasks.title, dueDate: matterTasks.dueDate, matterId: matters.id, reference: matters.reference })
       .from(matterTasks).innerJoin(matters, eq(matters.id, matterTasks.matterId))
       .where(and(eq(matterTasks.orgId, a.orgId), eq(matterTasks.assigneeUserId, a.userId), eq(matterTasks.status, "TODO"), matterReadable(a)))
       .orderBy(sql`${matterTasks.dueDate} asc nulls last`).limit(8),
-    hasPermission(a.role, "obligations.read")
+    () => hasPermission(a.role, "obligations.read")
       ? tx.select({ id: obligations.id, title: obligations.title, dueDate: obligations.dueDate, obligationType: obligations.obligationType })
           .from(obligations).where(and(eq(obligations.orgId, a.orgId), eq(obligations.status, "OPEN"), lte(obligations.dueDate, horizon), obligationReadable(a)))
           .orderBy(asc(obligations.dueDate)).limit(8)
       : Promise.resolve([]),
-    tx.select({ id: matters.id, title: matters.title, reference: matters.reference, status: matters.status, updatedAt: matters.updatedAt })
+    () => tx.select({ id: matters.id, title: matters.title, reference: matters.reference, status: matters.status, updatedAt: matters.updatedAt })
       .from(matters)
       .where(and(eq(matters.orgId, a.orgId), inArray(matters.status, ["INTAKE", "OPEN", "ON_HOLD"]),
         sql`exists (select 1 from matter_participants mp where mp.matter_id = ${matters.id} and mp.user_id = ${a.userId} and (mp.access_expires_at is null or mp.access_expires_at > now()))`))
       .orderBy(desc(matters.updatedAt)).limit(6),
-    tx.select({ id: matterEvents.id, summary: matterEvents.summary, createdAt: matterEvents.createdAt, matterId: matters.id, reference: matters.reference })
+    () => tx.select({ id: matterEvents.id, summary: matterEvents.summary, createdAt: matterEvents.createdAt, matterId: matters.id, reference: matters.reference })
       .from(matterEvents).innerJoin(matters, eq(matters.id, matterEvents.matterId))
       .where(and(eq(matterEvents.orgId, a.orgId), matterReadable(a)))
       .orderBy(desc(matterEvents.createdAt)).limit(8),
-    hasPermission(a.role, "approvals.read") || hasPermission(a.role, "approvals.request") ? listRequests(tx, a) : Promise.resolve([]),
-  ]);
+    () => hasPermission(a.role, "approvals.read") || hasPermission(a.role, "approvals.request") ? listRequests(tx, a) : Promise.resolve([]),]);
   return { myTasks, obligationsDue, myMatters, activity, awaitingMe: approvals.filter((r) => r.actionable).slice(0, 6) };
 }
 
 export async function setupChecklist(tx: Tx, a: OrgActor) {
-  const [[profile], [ent], [members], [pending], [pb], [pol], [org]] = await Promise.all([
-    tx.select({ legalName: companyProfiles.legalName }).from(companyProfiles).where(eq(companyProfiles.orgId, a.orgId)),
-    tx.select({ n: count() }).from(corporateEntities).where(eq(corporateEntities.orgId, a.orgId)),
-    tx.select({ n: count() }).from(memberships).where(and(eq(memberships.orgId, a.orgId), eq(memberships.status, "ACTIVE"))),
-    tx.select({ n: count() }).from(invitations).where(and(eq(invitations.orgId, a.orgId), eq(invitations.status, "PENDING"))),
-    tx.select({ n: count() }).from(playbookVersions).where(and(eq(playbookVersions.orgId, a.orgId), eq(playbookVersions.status, "ACTIVE"))),
-    tx.select({ n: count() }).from(approvalPolicyVersions).where(and(eq(approvalPolicyVersions.orgId, a.orgId), eq(approvalPolicyVersions.status, "ACTIVE"))),
-    tx.select({ done: organizations.onboardingCompletedAt }).from(organizations).where(eq(organizations.id, a.orgId)),
-  ]);
+  const [[profile], [ent], [members], [pending], [pb], [pol], [org]] = await sequential([
+    () => tx.select({ legalName: companyProfiles.legalName }).from(companyProfiles).where(eq(companyProfiles.orgId, a.orgId)),
+    () => tx.select({ n: count() }).from(corporateEntities).where(eq(corporateEntities.orgId, a.orgId)),
+    () => tx.select({ n: count() }).from(memberships).where(and(eq(memberships.orgId, a.orgId), eq(memberships.status, "ACTIVE"))),
+    () => tx.select({ n: count() }).from(invitations).where(and(eq(invitations.orgId, a.orgId), eq(invitations.status, "PENDING"))),
+    () => tx.select({ n: count() }).from(playbookVersions).where(and(eq(playbookVersions.orgId, a.orgId), eq(playbookVersions.status, "ACTIVE"))),
+    () => tx.select({ n: count() }).from(approvalPolicyVersions).where(and(eq(approvalPolicyVersions.orgId, a.orgId), eq(approvalPolicyVersions.status, "ACTIVE"))),
+    () => tx.select({ done: organizations.onboardingCompletedAt }).from(organizations).where(eq(organizations.id, a.orgId)),]);
   return {
     completedAt: org?.done ?? null,
     steps: [

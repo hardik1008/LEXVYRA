@@ -32,6 +32,8 @@ New matters and uploads default to RESTRICTED. Linking a document to a matter ne
 - Activated playbook and policy versions are immutable (triggers); only `ACTIVE → SUPERSEDED` is allowed.
 - Document version identity and verified hashes are immutable; legal holds block archiving.
 - Approval requirements are snapshotted at submission.
+- Extracted passages are immutable; contract-review findings only allow their decision columns to change.
+- Invoice reviewers and delegates are checked in the database as well as the app (reviewer ≠ recorder, no self-delegation).
 
 ## AI safety
 
@@ -47,4 +49,4 @@ New matters and uploads default to RESTRICTED. Linking a document to a matter ne
 
 ## Secrets
 
-Never committed (`.env*` ignored except `.env.example`). Invitation tokens are 32 random bytes, stored only as SHA-256 hashes and shown once.
+Never committed (`.env*` ignored except `.env.example`). Invitation tokens are 32 random bytes, stored only as SHA-256 hashes and shown once. TOTP secrets and backup codes are stored encrypted by better-auth; two-factor verification is rate limited.

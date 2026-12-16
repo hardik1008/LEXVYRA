@@ -13,6 +13,7 @@ import {
   bigint,
   boolean,
   char,
+  customType,
   date,
   index,
   integer,
@@ -26,6 +27,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 
+/** Full-text search vector, maintained by PostgreSQL as a generated column. */
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
 const updatedAt = () => ts("updated_at").notNull().defaultNow();
@@ -40,9 +43,25 @@ export const user = pgTable("user", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
+
+/** TOTP secret and hashed/encrypted backup codes (managed by better-auth's two-factor plugin). */
+export const twoFactor = pgTable(
+  "two_factor",
+  {
+    id: text("id").primaryKey(),
+    secret: text("secret").notNull(),
+    backupCodes: text("backup_codes").notNull(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    verified: boolean("verified").default(true),
+    failedVerificationCount: integer("failed_verification_count").default(0),
+    lockedUntil: ts("locked_until"),
+  },
+  (t) => [index("two_factor_user_idx").on(t.userId), index("two_factor_secret_idx").on(t.secret)],
+);
 
 export const session = pgTable(
   "session",
@@ -476,6 +495,10 @@ export const approvalRequests = pgTable(
       .references(() => user.id),
     createdAt: createdAt(),
     resolvedAt: ts("resolved_at"),
+    /** Decision deadline from the policy's SLA, frozen at submission. */
+    dueAt: ts("due_at"),
+    /** When overdue escalation notices were sent (once per request). */
+    escalatedAt: ts("escalated_at"),
   },
   (t) => [index("approval_requests_org_status_idx").on(t.orgId, t.status)],
 );
@@ -496,12 +519,35 @@ export const approvalDecisions = pgTable(
     approverUserId: text("approver_user_id")
       .notNull()
       .references(() => user.id),
+    /** Role whose authority the decision used (the delegator's role when on behalf). */
     approverRole: roleEnum("approver_role").notNull(),
+    /** Set when a delegate decided using someone else's approval authority. */
+    onBehalfOfUserId: text("on_behalf_of_user_id").references(() => user.id),
     decision: approvalDecisionEnum("decision").notNull(),
     reason: text("reason").notNull(),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("approval_decision_uq").on(t.requestId, t.approverUserId)],
+  (t) => [
+    // One decision per person, and one per authority: a human cannot fill two approver slots.
+    uniqueIndex("approval_decision_uq").on(t.requestId, t.approverUserId),
+    uniqueIndex("approval_decision_authority_uq").on(t.requestId, sql`coalesce(${t.onBehalfOfUserId}, ${t.approverUserId})`),
+  ],
+);
+
+export const approvalDelegations = pgTable(
+  "approval_delegations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    delegatorUserId: text("delegator_user_id").notNull().references(() => user.id),
+    delegateUserId: text("delegate_user_id").notNull().references(() => user.id),
+    startsAt: ts("starts_at").notNull(),
+    endsAt: ts("ends_at").notNull(),
+    reason: text("reason"),
+    createdAt: createdAt(),
+    revokedAt: ts("revoked_at"),
+  },
+  (t) => [index("delegations_delegate_idx").on(t.orgId, t.delegateUserId)],
 );
 
 /* ------------------------------------------------------------------ */
@@ -850,6 +896,8 @@ export const obligations = pgTable(
     status: obligationStatusEnum("status").notNull().default("OPEN"),
     classification: classificationEnum("classification").notNull().default("INTERNAL"),
     completionNote: text("completion_note"),
+    /** Date (UTC) of the last reminder email; written only by the reminder worker. */
+    lastRemindedOn: date("last_reminded_on"),
     completedBy: text("completed_by").references(() => user.id),
     completedAt: ts("completed_at"),
     createdBy: text("created_by")
@@ -907,3 +955,211 @@ export const aiExecutions = pgTable(
   },
   (t) => [index("ai_exec_org_user_idx").on(t.orgId, t.userId, t.createdAt)],
 );
+
+/* ------------------------------------------------------------------ */
+/* Document parsing & evidence                                         */
+/* ------------------------------------------------------------------ */
+
+export const extractionStatusEnum = pgEnum("extraction_status", ["PROCESSING", "SUCCEEDED", "FAILED", "UNSUPPORTED"]);
+export const passageKindEnum = pgEnum("passage_kind", ["HEADING", "CLAUSE", "PARAGRAPH"]);
+
+/** One text extraction of one document version by one parser version. Re-running creates a new row. */
+export const documentExtractions = pgTable(
+  "document_extractions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").notNull().references(() => documentVersions.id, { onDelete: "cascade" }),
+    parser: text("parser").notNull(),
+    parserVersion: text("parser_version").notNull(),
+    status: extractionStatusEnum("status").notNull().default("PROCESSING"),
+    pageCount: integer("page_count"),
+    passageCount: integer("passage_count"),
+    charCount: integer("char_count"),
+    /** Text hash ties evidence to the exact bytes that were parsed. */
+    sourceSha256: char("source_sha256", { length: 64 }).notNull(),
+    errorMessage: text("error_message"),
+    isCurrent: boolean("is_current").notNull().default(false),
+    requestedBy: text("requested_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [
+    index("extractions_version_idx").on(t.versionId),
+    uniqueIndex("extractions_one_current_uq").on(t.versionId).where(sql`is_current`),
+  ],
+);
+
+export const documentPassages = pgTable(
+  "document_passages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").notNull().references(() => documentVersions.id, { onDelete: "cascade" }),
+    extractionId: uuid("extraction_id").notNull().references(() => documentExtractions.id, { onDelete: "cascade" }),
+    ordinal: integer("ordinal").notNull(),
+    page: integer("page"),
+    kind: passageKindEnum("kind").notNull(),
+    /** Detected clause number, e.g. "12.3", when the passage starts with one. */
+    clauseRef: text("clause_ref"),
+    text: text("text").notNull(),
+    search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('simple', text)`),
+  },
+  (t) => [
+    uniqueIndex("passages_extraction_ordinal_uq").on(t.extractionId, t.ordinal),
+    index("passages_document_idx").on(t.documentId),
+    index("passages_search_idx").using("gin", t.search),
+  ],
+);
+
+/* ------------------------------------------------------------------ */
+/* Contract review against playbooks                                   */
+/* ------------------------------------------------------------------ */
+
+export const reviewStatusEnum = pgEnum("contract_review_status", ["BLOCKED", "RUNNING", "AWAITING_REVIEW", "COMPLETED", "FAILED"]);
+export const findingAssessmentEnum = pgEnum("finding_assessment", ["MEETS_PREFERRED", "WITHIN_FALLBACK", "OUTSIDE_FALLBACK", "BEYOND_WALK_AWAY", "NOT_FOUND", "UNCLEAR"]);
+export const findingDecisionEnum = pgEnum("finding_decision", ["PENDING", "ACCEPTED", "REJECTED"]);
+
+export const contractReviews = pgTable(
+  "contract_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    documentId: uuid("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").notNull().references(() => documentVersions.id, { onDelete: "cascade" }),
+    extractionId: uuid("extraction_id").notNull().references(() => documentExtractions.id),
+    playbookVersionId: uuid("playbook_version_id").notNull().references(() => playbookVersions.id),
+    status: reviewStatusEnum("status").notNull().default("RUNNING"),
+    blockedReason: text("blocked_reason"),
+    errorCode: text("error_code"),
+    provider: text("provider"),
+    model: text("model"),
+    promptVersion: text("prompt_version").notNull(),
+    summary: text("summary"),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    latencyMs: integer("latency_ms"),
+    requestedBy: text("requested_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+    completedAt: ts("completed_at"),
+    signedOffBy: text("signed_off_by").references(() => user.id),
+    signedOffAt: ts("signed_off_at"),
+  },
+  (t) => [index("contract_reviews_document_idx").on(t.documentId)],
+);
+
+export const contractReviewFindings = pgTable(
+  "contract_review_findings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    reviewId: uuid("review_id").notNull().references(() => contractReviews.id, { onDelete: "cascade" }),
+    positionId: uuid("position_id").notNull().references(() => playbookPositions.id),
+    clauseType: text("clause_type").notNull(),
+    assessment: findingAssessmentEnum("assessment").notNull(),
+    explanation: text("explanation").notNull(),
+    /** Passage ordinals of the review's extraction cited as evidence; validated server-side. */
+    evidence: jsonb("evidence").$type<number[]>().notNull(),
+    suggestedLanguage: text("suggested_language"),
+    decision: findingDecisionEnum("decision").notNull().default("PENDING"),
+    decisionNote: text("decision_note"),
+    decidedBy: text("decided_by").references(() => user.id),
+    decidedAt: ts("decided_at"),
+    sortOrder: integer("sort_order").notNull().default(0),
+  },
+  (t) => [index("findings_review_idx").on(t.reviewId)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Entity governance: officers and board / shareholder records          */
+/* ------------------------------------------------------------------ */
+
+export const officerRoleEnum = pgEnum("officer_role", ["DIRECTOR", "SECRETARY", "OFFICER", "AUTHORISED_SIGNATORY"]);
+export const governanceKindEnum = pgEnum("governance_kind", ["BOARD_MEETING", "SHAREHOLDER_MEETING", "WRITTEN_RESOLUTION", "STATUTORY_FILING", "OTHER"]);
+
+export const entityOfficers = pgTable(
+  "entity_officers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    entityId: uuid("entity_id").notNull().references(() => corporateEntities.id, { onDelete: "cascade" }),
+    personName: text("person_name").notNull(),
+    role: officerRoleEnum("role").notNull(),
+    appointedOn: date("appointed_on"),
+    ceasedOn: date("ceased_on"),
+    createdBy: text("created_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("entity_officers_entity_idx").on(t.entityId)],
+);
+
+export const governanceRecords = pgTable(
+  "governance_records",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    entityId: uuid("entity_id").notNull().references(() => corporateEntities.id, { onDelete: "cascade" }),
+    kind: governanceKindEnum("kind").notNull(),
+    title: text("title").notNull(),
+    heldOn: date("held_on").notNull(),
+    summary: text("summary"),
+    /** Optional minutes / filing in the vault. Shown only to people who can read that document. */
+    documentId: uuid("document_id").references(() => documents.id, { onDelete: "set null" }),
+    createdBy: text("created_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index("governance_records_entity_idx").on(t.entityId, t.heldOn)],
+);
+
+/* ------------------------------------------------------------------ */
+/* Outside counsel spend                                               */
+/* ------------------------------------------------------------------ */
+
+export const invoiceStatusEnum = pgEnum("invoice_status", ["RECEIVED", "APPROVED", "DISPUTED", "PAID"]);
+
+export const lawFirms = pgTable(
+  "law_firms",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    createdBy: text("created_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("law_firms_name_uq").on(t.orgId, sql`lower(${t.name})`)],
+);
+
+export const counselInvoices = pgTable(
+  "counsel_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+    firmId: uuid("firm_id").notNull().references(() => lawFirms.id),
+    matterId: uuid("matter_id").references(() => matters.id, { onDelete: "set null" }),
+    invoiceNumber: text("invoice_number").notNull(),
+    invoiceDate: date("invoice_date").notNull(),
+    /** Exact decimal amount in `currency`; totals are never converted between currencies. */
+    amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+    currency: char("currency", { length: 3 }).notNull(),
+    status: invoiceStatusEnum("status").notNull().default("RECEIVED"),
+    notes: text("notes"),
+    recordedBy: text("recorded_by").notNull().references(() => user.id),
+    createdAt: createdAt(),
+    reviewedBy: text("reviewed_by").references(() => user.id),
+    reviewedAt: ts("reviewed_at"),
+    reviewNote: text("review_note"),
+    paidAt: ts("paid_at"),
+  },
+  (t) => [uniqueIndex("counsel_invoices_number_uq").on(t.firmId, t.invoiceNumber), index("counsel_invoices_matter_idx").on(t.matterId)],
+);
+
+export const matterBudgets = pgTable("matter_budgets", {
+  matterId: uuid("matter_id").primaryKey().references(() => matters.id, { onDelete: "cascade" }),
+  orgId: uuid("org_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  currency: char("currency", { length: 3 }).notNull(),
+  setBy: text("set_by").notNull().references(() => user.id),
+  updatedAt: updatedAt(),
+});

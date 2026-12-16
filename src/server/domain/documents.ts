@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, lt, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "@/server/db/client";
+import { sequential } from "@/server/db/sequential";
 import { withScope } from "@/server/db/scope";
 import {
   documentAccessGrants, documentVersions, documents, matterDocuments, matterParticipants, matters, memberships, user,
@@ -29,7 +30,7 @@ export const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("
 
 /* ------------------------------------------------------------------ access */
 
-async function loadDoc(tx: Tx, a: OrgActor, documentId: string) {
+export async function loadDoc(tx: Tx, a: OrgActor, documentId: string) {
   if (!z.string().uuid().safeParse(documentId).success) throw new NotFoundError();
   const [d] = await tx.select().from(documents).where(and(eq(documents.id, documentId), eq(documents.orgId, a.orgId)));
   if (!d) throw new NotFoundError();
@@ -48,8 +49,8 @@ async function loadDoc(tx: Tx, a: OrgActor, documentId: string) {
 export async function getDocumentDetail(tx: Tx, a: OrgActor, documentId: string) {
   const { d, facts } = await loadDoc(tx, a, documentId);
   const canShare = canShareDocument(a, facts);
-  const [versions, grants, links] = await Promise.all([
-    tx.select({
+  const [versions, grants, links] = await sequential([
+    () => tx.select({
         id: documentVersions.id, versionNumber: documentVersions.versionNumber, status: documentVersions.status,
         originalFilename: documentVersions.originalFilename, mimeType: documentVersions.mimeType, sizeBytes: documentVersions.sizeBytes,
         sha256: documentVersions.sha256, changeNote: documentVersions.changeNote, createdAt: documentVersions.createdAt,
@@ -57,15 +58,14 @@ export async function getDocumentDetail(tx: Tx, a: OrgActor, documentId: string)
       })
       .from(documentVersions).innerJoin(user, eq(user.id, documentVersions.uploadedBy))
       .where(eq(documentVersions.documentId, d.id)).orderBy(desc(documentVersions.versionNumber)),
-    canShare
+    () => canShare
       ? tx.select({ id: documentAccessGrants.id, userId: documentAccessGrants.userId, access: documentAccessGrants.access, expiresAt: documentAccessGrants.expiresAt, name: user.name, email: user.email })
           .from(documentAccessGrants).innerJoin(user, eq(user.id, documentAccessGrants.userId))
           .where(eq(documentAccessGrants.documentId, d.id)).orderBy(asc(user.name))
       : Promise.resolve([]),
-    tx.select({ matterId: matters.id, reference: matters.reference, title: matters.title, classification: matters.classification, createdBy: matters.createdBy })
+    () => tx.select({ matterId: matters.id, reference: matters.reference, title: matters.title, classification: matters.classification, createdBy: matters.createdBy })
       .from(matterDocuments).innerJoin(matters, eq(matters.id, matterDocuments.matterId))
-      .where(eq(matterDocuments.documentId, d.id)),
-  ]);
+      .where(eq(matterDocuments.documentId, d.id)),]);
   // Only reveal linked matters the actor may read.
   const visibleLinks: typeof links = [];
   for (const l of links) {

@@ -13,7 +13,7 @@ LEXVYRA has **not** been deployed publicly. Deployment, hosting spend and any pa
 
 1. Provision PostgreSQL and set `DATABASE_ADMIN_URL`, `LEXVYRA_OWNER_PASSWORD`, `LEXVYRA_APP_PASSWORD`, `DATABASE_MIGRATION_URL`, `DATABASE_URL`.
 2. Set `BETTER_AUTH_SECRET` (48+ random bytes) and `BETTER_AUTH_URL` to the public HTTPS origin.
-3. Optional: Google OAuth credentials; `AI_PROVIDER=anthropic`, `AI_MODEL`, `ANTHROPIC_API_KEY`.
+3. Optional: Google OAuth credentials; `AI_PROVIDER=anthropic`, `AI_MODEL`, `ANTHROPIC_API_KEY`; email with `EMAIL_PROVIDER=smtp`, `SMTP_URL`, `EMAIL_FROM` (enables verification, password reset, invitations, reminders and escalations); `LEXVYRA_WORKER_PASSWORD` and `DATABASE_WORKER_URL` for scheduled jobs.
 4. Bootstrap, migrate and load reference data:
 
 ```bash
@@ -31,6 +31,20 @@ pnpm start
 ```
 
 `NODE_ENV=production` enables secure cookies and HSTS.
+
+## Scheduled jobs
+
+Run these from cron (or your scheduler) with the production environment. Both connect as `lexvyra_worker`, are idempotent and safe to rerun.
+
+```bash
+pnpm jobs:reminders
+```
+
+```bash
+pnpm jobs:escalations
+```
+
+Suggested cadence: reminders daily, escalations hourly.
 
 ## Operations checklist
 

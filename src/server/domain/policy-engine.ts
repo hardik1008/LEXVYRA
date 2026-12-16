@@ -53,7 +53,11 @@ export const policyDefinitionSchema = z.object({
   schemaVersion: z.literal(1),
   conditions: z.array(conditionSchema).max(10),
   approvers: z.array(approverRuleSchema).min(1, "A policy needs at least one approver rule.").max(5),
-}).strict();
+  /** Optional decision deadline in hours from submission. */
+  slaHours: z.number().int().min(1).max(720).optional(),
+  /** Optional role notified (in addition to pending approvers) once the deadline passes. Notification only: it grants no authority. */
+  escalateToRole: z.enum(ROLES).exclude(["EXTERNAL_COUNSEL", "VIEWER"]).optional(),
+}).strict().refine((d) => !d.escalateToRole || d.slaHours, { message: "Escalation needs a decision deadline.", path: ["escalateToRole"] });
 export type PolicyDefinition = z.infer<typeof policyDefinitionSchema>;
 
 export const factsSchema = z.object({
@@ -115,6 +119,12 @@ export interface Member { userId: string; role: Role }
 export interface Decision { approverUserId: string; decision: "APPROVE" | "REJECT"; satisfiesRule: number | null }
 
 /** Check every approver rule can be satisfied by someone other than the requester. */
+/** Approvers whose decision is still needed, given decisions so far (pure; used for escalation notices). */
+export function pendingApprovers(def: PolicyDefinition, members: Member[], requesterId: string, decisions: Decision[], decidedUserIds: Set<string>): Member[] {
+  if (outcome(def, decisions) !== "PENDING") return [];
+  return members.filter((m) => m.userId !== requesterId && !decidedUserIds.has(m.userId) && ruleForApprover(def, m, decisions) !== null);
+}
+
 export function resolveApprovers(def: PolicyDefinition, members: Member[], requesterId: string): { ok: true } | { ok: false; reason: string } {
   for (const r of def.approvers) {
     const eligible = members.filter((m) => m.userId !== requesterId && (r.kind === "role" ? m.role === r.role : m.userId === r.userId));

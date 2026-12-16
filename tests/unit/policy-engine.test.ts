@@ -61,3 +61,24 @@ describe("routing and outcome", () => {
     expect(ruleForApprover(def, { userId: "m", role: "MEMBER" }, [])).toBeNull();
   });
 });
+
+describe("deadlines and escalation targets", () => {
+  it("accepts an SLA with an escalation role and rejects escalation without an SLA", async () => {
+    const { policyDefinitionSchema } = await import("@/server/domain/policy-engine");
+    const base = { schemaVersion: 1, conditions: [], approvers: [{ kind: "role", role: "LAWYER", count: 1 }] };
+    expect(policyDefinitionSchema.safeParse({ ...base, slaHours: 24, escalateToRole: "LEGAL_ADMIN" }).success).toBe(true);
+    expect(policyDefinitionSchema.safeParse({ ...base, escalateToRole: "LEGAL_ADMIN" }).success).toBe(false);
+    expect(policyDefinitionSchema.safeParse({ ...base, slaHours: 24, escalateToRole: "EXTERNAL_COUNSEL" }).success).toBe(false);
+    expect(policyDefinitionSchema.safeParse({ ...base, slaHours: 0 }).success).toBe(false);
+  });
+
+  it("lists only approvers still needed", async () => {
+    const { pendingApprovers, policyDefinitionSchema } = await import("@/server/domain/policy-engine");
+    const def = policyDefinitionSchema.parse({ schemaVersion: 1, conditions: [], approvers: [{ kind: "role", role: "LAWYER", count: 2 }, { kind: "role", role: "LEGAL_ADMIN", count: 1 }] });
+    const members = [{ userId: "req", role: "LAWYER" as const }, { userId: "l1", role: "LAWYER" as const }, { userId: "l2", role: "LAWYER" as const }, { userId: "la", role: "LEGAL_ADMIN" as const }];
+    const decisions = [{ approverUserId: "la", decision: "APPROVE" as const, satisfiesRule: 1 }];
+    expect(pendingApprovers(def, members, "req", decisions, new Set(["la"])).map((m) => m.userId)).toEqual(["l1", "l2"]);
+    const rejected = [{ approverUserId: "l1", decision: "REJECT" as const, satisfiesRule: 0 }];
+    expect(pendingApprovers(def, members, "req", rejected, new Set(["l1"]))).toEqual([]);
+  });
+});

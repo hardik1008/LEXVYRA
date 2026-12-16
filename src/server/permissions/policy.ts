@@ -52,6 +52,10 @@ export const PERMISSIONS = [
   "obligations.read",
   "obligations.manage",
   "vyra.use",
+  "reviews.run",
+  "reviews.decide",
+  "spend.read",
+  "spend.manage",
   "audit.read",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
@@ -104,6 +108,7 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     "obligations.read",
     "obligations.manage",
     "vyra.use",
+    "spend.read",
     "audit.read",
   ]),
   ADMIN: new Set<Permission>([
@@ -132,10 +137,14 @@ export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
     "policies.activate",
     "memory.verify",
     "documents.hold",
+    "reviews.run",
+    "reviews.decide",
+    "spend.read",
+    "spend.manage",
     "audit.read",
   ]),
-  LAWYER: new Set<Permission>([...LEGAL_CORE, "memory.verify"]),
-  LEGAL_OPERATIONS: new Set<Permission>([...LEGAL_CORE.filter((p) => p !== "playbooks.edit")]),
+  LAWYER: new Set<Permission>([...LEGAL_CORE, "memory.verify", "reviews.run", "reviews.decide", "spend.read"]),
+  LEGAL_OPERATIONS: new Set<Permission>([...LEGAL_CORE.filter((p) => p !== "playbooks.edit"), "reviews.run", "spend.read", "spend.manage"]),
   MEMBER: new Set<Permission>([
     "company.read",
     "entities.read",

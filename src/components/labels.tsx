@@ -22,6 +22,7 @@ const statusTone: Record<string, "neutral" | "forest" | "warning" | "danger" | "
   DORMANT: "neutral", IN_LIQUIDATION: "warning", DISSOLVED: "neutral",
   REVOKED: "neutral", SUSPENDED: "warning", ACCEPTED: "forest",
   UPLOAD_FAILED: "danger", INTEGRITY_FAILED: "danger", RECOVERY_REQUIRED: "danger", STAGING: "info", INTEGRITY_CHECK: "info",
+  PROCESSING: "info", SUCCEEDED: "forest", UNSUPPORTED: "neutral", DOCUMENT_TEXT: "info",
   URGENT: "danger", HIGH: "warning", NORMAL: "neutral", LOW: "neutral",
 };
 export function StatusBadge({ value, label }: { value: string; label?: string }) {

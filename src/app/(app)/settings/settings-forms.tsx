@@ -54,7 +54,7 @@ export function InviteForm({ roles }: { roles: readonly string[] }) {
       {state && !state.ok && <p role="alert" className="text-[13px] text-danger">{state.error}</p>}
       {link && (
         <div className="rounded-md border border-forest-100 bg-forest-50 p-3">
-          <p className="text-[13px] text-forest mb-2">{state?.ok && state.message} Email delivery is not configured, so send it to them yourself. It expires in 7 days and works only for that email address.</p>
+          <p className="text-[13px] text-forest mb-2">{state?.ok && state.message} It expires in 7 days and works only for that email address.</p>
           <div className="flex gap-2">
             <Input readOnly value={link} aria-label="Invitation link" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
             <Button variant="secondary" onClick={async () => { await navigator.clipboard.writeText(link); setCopied(true); }}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />}{copied ? "Copied" : "Copy"}</Button>
